@@ -1,0 +1,61 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telecom Customer Churn Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+:root{--bg:#0b1220;--panel:#121e31;--muted:#9fb0c8;--ink:#edf4ff;--accent:#35c6b0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px Arial,sans-serif}
+header{padding:24px 4vw;background:linear-gradient(110deg,#142b46,#0d1829);border-bottom:1px solid #29415e}
+h1{margin:0 0 8px;font-size:27px}p{color:var(--muted);margin:5px 0}
+main{padding:22px 4vw}.upload{background:var(--panel);padding:16px;border-radius:12px;margin-bottom:16px}
+input,select{padding:9px;border-radius:7px;border:1px solid #41536d;background:#0d1829;color:white}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:12px}
+.kpi,.chart{background:var(--panel);border:1px solid #243650;border-radius:12px;padding:15px}
+.kpi small{color:var(--muted)}.kpi strong{display:block;font-size:26px;margin-top:8px;color:#fff}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(280px,1fr));gap:12px;margin-top:12px}
+.chart{min-height:340px}.chart h3{margin:2px 0 0;font-size:16px}
+.note{font-size:12px;color:var(--muted);margin-top:15px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Telecom Customer Churn Analysis</h1><p>Interactive customer retention dashboard · upload the IBM Telco churn CSV to explore your data</p></header>
+<main><section class="upload"><b>Load dataset</b> &nbsp; <input id="file" type="file" accept=".csv">
+<p id="status">Choose <code>Telco-Customer-Churn.csv</code>. The dashboard processes the file locally in your browser.</p>
+<label>Filter contract &nbsp; <select id="contract"><option value="All">All contracts</option></select></label></section>
+<section class="grid">
+<div class="kpi"><small>Total customers</small><strong id="customers">—</strong></div>
+<div class="kpi"><small>Churned customers</small><strong id="churners">—</strong></div>
+<div class="kpi"><small>Churn rate</small><strong id="rate">—</strong></div>
+<div class="kpi"><small>Avg. monthly charge</small><strong id="charges">—</strong></div>
+</section>
+<section class="charts">
+<div class="chart"><h3>Churn by contract</h3><div id="contractChart"></div></div>
+<div class="chart"><h3>Churn by tenure band</h3><div id="tenureChart"></div></div>
+<div class="chart"><h3>Churn by payment method</h3><div id="paymentChart"></div></div>
+<div class="chart"><h3>Churn by internet service</h3><div id="internetChart"></div></div>
+<div class="chart"><h3>Customer count by churn status</h3><div id="statusChart"></div></div>
+<div class="chart"><h3>Monthly charges distribution</h3><div id="chargeChart"></div></div>
+</section><p class="note">Interpretation: these are descriptive associations from a cross-sectional sample, not causal effects. The rule-based risk score in the companion Python analysis is a prioritisation heuristic, not a calibrated churn probability. Source: IBM Telco Customer Churn sample dataset.</p>
+</main>
+<script>
+let rows=[];
+const $=id=>document.getElementById(id);
+const layout={paper_bgcolor:'#121e31',plot_bgcolor:'#121e31',font:{color:'#dce8f8'},margin:{l:45,r:15,t:20,b:65},xaxis:{gridcolor:'#293d57'},yaxis:{gridcolor:'#293d57'}};
+function groupRate(data,key){let m={};data.forEach(r=>{let k=r[key]||'Unknown';if(!m[k])m[k]=[0,0];m[k][0]++;if(r.Churn==='Yes')m[k][1]++});return Object.entries(m).map(([k,v])=>({k,n:v[0],rate:100*v[1]/v[0]})).sort((a,b)=>b.rate-a.rate)}
+function bar(id,data){Plotly.newPlot(id,[{x:data.map(d=>d.k),y:data.map(d=>d.rate),type:'bar',marker:{color:'#35c6b0'},hovertemplate:'%{x}<br>Churn: %{y:.1f}%<extra></extra>'}],{...layout,yaxis:{...layout.yaxis,title:'Churn rate (%)'},xaxis:{...layout.xaxis,tickangle:-20}}, {responsive:true,displayModeBar:false})}
+function render(){
+ let f=$('contract').value;let d=rows.filter(r=>f==='All'||r.Contract===f);
+ let n=d.length,c=d.filter(r=>r.Churn==='Yes').length;
+ $('customers').textContent=n.toLocaleString();$('churners').textContent=c.toLocaleString();$('rate').textContent=n?(100*c/n).toFixed(1)+'%':'—';
+ let avg=d.reduce((s,r)=>s+(+r.MonthlyCharges||0),0)/(n||1);$('charges').textContent='$'+avg.toFixed(2);
+ bar('contractChart',groupRate(d,'Contract'));bar('tenureChart',groupRate(d,'TenureBand'));bar('paymentChart',groupRate(d,'PaymentMethod'));bar('internetChart',groupRate(d,'InternetService'));
+ let counts=['No','Yes'].map(x=>d.filter(r=>r.Churn===x).length);
+ Plotly.newPlot('statusChart',[{x:['Retained','Churned'],y:counts,type:'bar',marker:{color:['#4b9bd6','#ed806c']}}],{...layout,yaxis:{...layout.yaxis,title:'Customers'}},{responsive:true,displayModeBar:false});
+ Plotly.newPlot('chargeChart',[{x:d.map(r=>+r.MonthlyCharges||0),type:'histogram',nbinsx:24,marker:{color:'#6f8de8'}}],{...layout,xaxis:{...layout.xaxis,title:'Monthly charges'},yaxis:{...layout.yaxis,title:'Customers'}},{responsive:true,displayModeBar:false});
+}
+$('file').addEventListener('change',e=>{let file=e.target.files[0];if(!file)return;Papa.parse(file,{header:true,dynamicTyping:false,skipEmptyLines:true,complete:r=>{
+ rows=r.data.filter(x=>x.customerID);rows.forEach(x=>{x.MonthlyCharges=Number(x.MonthlyCharges);x.tenure=Number(x.tenure);x.TenureBand=x.tenure<=12?'0-12 months':x.tenure<=24?'13-24 months':x.tenure<=48?'25-48 months':'49-72 months'});
+ let contracts=[...new Set(rows.map(x=>x.Contract))];$('contract').innerHTML='<option>All</option>'+contracts.map(x=>`<option>${x}</option>`).join('');
+ $('status').textContent=`Loaded ${rows.length.toLocaleString()} records from ${file.name}.`;render();
+ }});});
+$('contract').addEventListener('change',render);
+</script></body></html>
